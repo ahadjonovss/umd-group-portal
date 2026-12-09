@@ -3,6 +3,7 @@ import { adminDb, FieldValue, Timestamp, type QueryDocumentSnapshot } from "@/li
 import { statusFlowFor, workStartFor, type AppStatus } from "@/lib/app-status";
 import { setAppStatus, setFinalPaid, activateUpdatePackage, serviceDefOf, startRecurring } from "@/lib/firestore/apps";
 import { confirmRequestPayment } from "@/lib/firestore/requests";
+import { pingService } from "@/lib/service-hook";
 import { markDiscountUsed } from "@/lib/firestore/discounts";
 import { logActivity, type Actor } from "@/lib/firestore/activity";
 import { kindToInstallment } from "@/lib/payment-state";
@@ -386,6 +387,9 @@ export async function confirmPayment(paymentId: string, taxReceiptUrl?: string, 
       actor
     );
   }
+
+  // Tashqi xizmatga turtki: to'lov tasdiqlandi, holatingni qayta o'qi.
+  await pingService(p.appId as string);
 
   // Foydalanuvchiga xabar
   {

@@ -1,4 +1,5 @@
 import "server-only";
+import { pingService } from "@/lib/service-hook";
 import { adminDb, FieldValue, Timestamp, type DocumentSnapshot } from "@/lib/firebase/admin";
 import type { ServiceType } from "@/types";
 import { isTerminalSuccess, isTerminalError, type AppStatus } from "@/lib/app-status";
@@ -279,6 +280,7 @@ export async function cancelRecurring(appId: string, actor?: Actor): Promise<voi
     "billing.recurring.cancelledAt": FieldValue.serverTimestamp(),
   });
   if (actor) await logActivity(appId, "recurring_cancelled", "Takrorlanuvchi to'lov bekor qilindi", actor);
+  await pingService(appId);
   const snap = await ref.get();
   const name = snap.get("appName") || appLabel(serviceDefOf(snap));
   await notifyUser(snap.get("ownerUid"), `⏹ *${esc(name)}* uchun davriy to'lov to'xtatildi\n\nYangi hisob\-fakturalar chiqmaydi${appLink(appId)}`);
@@ -298,6 +300,7 @@ export async function resumeRecurring(appId: string, actor?: Actor, from: Date =
     "billing.recurring.cancelledAt": null,
   });
   if (actor) await logActivity(appId, "recurring_resumed", "Davriy to'lov qayta faollashtirildi", actor);
+  await pingService(appId);
 }
 
 // Admin: davriy to'lov shartlarini o'zgartiradi (summa / davr / muhlat).

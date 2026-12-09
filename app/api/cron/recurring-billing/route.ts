@@ -8,6 +8,7 @@ import { appLabel } from "@/lib/labels";
 import { serviceDefOf } from "@/lib/firestore/apps";
 import { getOpenRecurringInvoices } from "@/lib/firestore/requests";
 import { issueNextRecurringInvoice } from "@/lib/firestore/recurring";
+import { pingService } from "@/lib/service-hook";
 import { isTerminalError } from "@/lib/app-status";
 import type { AppStatus } from "@/lib/app-status";
 
@@ -77,7 +78,10 @@ export async function GET(req: NextRequest) {
       // ── 2) To'lanmagan hisob-fakturalar: eslatma (holat o'zgarmaydi) ──
       const open = await getOpenRecurringInvoices(doc.id);
       if (!open.length) {
-        if (rec.status === "past_due") await doc.ref.update({ "billing.recurring.status": "active" });
+        if (rec.status === "past_due") {
+          await doc.ref.update({ "billing.recurring.status": "active" });
+          await pingService(doc.id);
+        }
         continue;
       }
 
@@ -85,16 +89,19 @@ export async function GET(req: NextRequest) {
       const dueMs = new Date(oldest.periodStart ?? oldest.createdAt ?? now.toISOString()).getTime();
       const daysOverdue = Math.floor((now.getTime() - dueMs) / DAY);
 
-      // Admin ko'rishi uchun "qarzdor" belgisi (xizmatga ta'sir qilmaydi)
+      // "Qarzdor" belgisi. SERVICE_HOOKS ga ulangan xizmatlar (masalan tweet-bot)
+      // shu belgiga qarab to'xtaydi — ya'ni bu endi shunchaki admin ko'rsatkichi emas.
       const shouldBePastDue = daysOverdue > graceDays;
       if (shouldBePastDue && rec.status !== "past_due") {
         await doc.ref.update({ "billing.recurring.status": "past_due" });
+        await pingService(doc.id);
         pastDue++;
         await notifier.payments(
           `⚠️ Davriy to'lov kechikdi\n👤 ${esc(app.contact?.fullName || "Mijoz")}\n📦 ${esc(name)}\n💵 $${esc(String(Math.round(oldest.amountUsd)))}\n⏱ ${esc(String(daysOverdue))} kun`
         );
       } else if (!shouldBePastDue && rec.status === "past_due") {
         await doc.ref.update({ "billing.recurring.status": "active" });
+        await pingService(doc.id);
       }
 
       // Kunda bitta eslatma
