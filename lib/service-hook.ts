@@ -7,21 +7,18 @@
 // Sozlash (env SERVICE_HOOKS, JSON):
 //   [{"appId":"abc123","url":"https://tw2tg.../billing","secret":"..."}]
 
-interface Hook {
-  appId: string;
-  url: string;
-  secret: string;
-}
+import { HOOKS, type ServiceHook as Hook } from "@/lib/service-config";
 
 function hooks(): Hook[] {
+  // Env berilgan bo'lsa u ustun turadi, aks holda koddagi ro'yxat.
   const raw = process.env.SERVICE_HOOKS;
-  if (!raw) return [];
+  if (!raw) return [...HOOKS];
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed : [...HOOKS];
   } catch {
-    console.error("[service-hook] SERVICE_HOOKS JSON emas — e'tiborsiz qoldirildi");
-    return [];
+    console.error("[service-hook] SERVICE_HOOKS JSON emas — koddagi ro'yxat ishlatildi");
+    return [...HOOKS];
   }
 }
 

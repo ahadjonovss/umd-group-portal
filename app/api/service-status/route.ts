@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { fullyPaid } from "@/lib/payment-state";
 import type { RecurringStatus } from "@/lib/billing";
+import { STATUS_SECRET, ALLOWED_APP_IDS } from "@/lib/service-config";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,7 +18,8 @@ function authorized(req: NextRequest): boolean {
   const auth = req.headers.get("authorization") || "";
   // Shu endpoint uchun alohida kalit — cron kaliti bilan aralashmasin,
   // biri sizib ketsa ikkinchisi ta'sirlanmasin.
-  const own = process.env.SERVICE_STATUS_SECRET;
+  // Kalit kodda (service-config.ts), env bo'lsa u ustun turadi.
+  const own = process.env.SERVICE_STATUS_SECRET || STATUS_SECRET;
   if (own && auth === `Bearer ${own}`) return true;
   const cronSecret = process.env.CRON_SECRET;
   if (cronSecret && auth === `Bearer ${cronSecret}`) return true;
@@ -34,6 +36,13 @@ export async function GET(req: NextRequest) {
   const appId = req.nextUrl.searchParams.get("app");
   if (!appId) {
     return NextResponse.json({ ok: false, error: "app parametri yo'q" }, { status: 400 });
+  }
+
+  // Ro'yxatda yo'q appId uchun hech narsa aytmaymiz. Kalit kodda turgani
+  // uchun bu muhim: sizib ketgan kalit boshqa mijozlarni ochmasin.
+  // "Topilmadi" deb javob beramiz — ro'yxat borligi ham bilinmasin.
+  if (!ALLOWED_APP_IDS.includes(appId)) {
+    return NextResponse.json({ ok: false, error: "topilmadi" }, { status: 404 });
   }
 
   const snap = await adminDb.collection("apps").doc(appId).get();
