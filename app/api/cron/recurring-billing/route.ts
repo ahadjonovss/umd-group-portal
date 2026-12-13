@@ -89,8 +89,9 @@ export async function GET(req: NextRequest) {
       const dueMs = new Date(oldest.periodStart ?? oldest.createdAt ?? now.toISOString()).getTime();
       const daysOverdue = Math.floor((now.getTime() - dueMs) / DAY);
 
-      // "Qarzdor" belgisi. SERVICE_HOOKS ga ulangan xizmatlar (masalan tweet-bot)
-      // shu belgiga qarab to'xtaydi — ya'ni bu endi shunchaki admin ko'rsatkichi emas.
+      // "Qarzdor" belgisi — admin uchun: eslatma va ro'yxatdagi ko'rsatkich.
+      // SERVICE_HOOKS ga ulangan xizmatlar bunga emas, ochiq hisob-fakturaga
+      // qaraydi (/api/service-status), ya'ni grace tugashini kutmaydi.
       const shouldBePastDue = daysOverdue > graceDays;
       if (shouldBePastDue && rec.status !== "past_due") {
         await doc.ref.update({ "billing.recurring.status": "past_due" });

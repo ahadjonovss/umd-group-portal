@@ -4,10 +4,15 @@
 // GET /api/service-status?app=<appId>
 //   Authorization: Bearer <CRON_SECRET>   yoki   &secret=<APPROVE_SECRET>
 //
-// Javob: { ok, appId, paid, status, nextChargeAt, checkedAt }
+// Javob: { ok, appId, paid, status, unpaidInvoices, dueSince, nextChargeAt, checkedAt }
+//
+// Eslatma: `paid` — haqiqiy qarzga qarab. `status` esa portalning o'z belgisi
+// (grace bilan yumshatilgan), shuning uchun ikkisi bir vaqtda
+// paid:false + status:"active" bo'lishi mumkin. Xizmat `paid` ga qarasin.
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { fullyPaid } from "@/lib/payment-state";
+import { getOpenRecurringInvoices } from "@/lib/firestore/requests";
 import type { RecurringStatus } from "@/lib/billing";
 import { STATUS_SECRET, ALLOWED_APP_IDS } from "@/lib/service-config";
 
@@ -54,12 +59,34 @@ export async function GET(req: NextRequest) {
     | { active?: boolean; status?: RecurringStatus; nextChargeAt?: { toDate(): Date } }
     | undefined;
 
-  // Takrorlanuvchi reja bo'lsa — status yetarli: grace muddati recurring-billing cron
-  // ichida hisoblangan, past_due faqat grace tugagandan keyin qo'yiladi.
+  // Takrorlanuvchi reja bo'lsa — `status` ning o'zi yetarli emas. U grace
+  // muddati bilan yumshatilgan: hisob-faktura chiqarilgan, lekin hali
+  // to'lanmagan bo'lsa ham recurring-billing cron uni grace tugagunicha
+  // "active" deb saqlaydi. Grace admin uchun — eslatma yuborish, qarzdor
+  // belgisini kechiktirish uchun; xizmatni yoqib turish uchun emas.
+  //
+  // Shuning uchun bu yerda haqiqiy qarzga qaraymiz: ochiq (to'lanmagan)
+  // davriy hisob-faktura bo'lsa — paid: false. Shunda xizmat to'lov
+  // tasdiqlanmaguncha ishlamaydi, tasdiqlangach confirmPayment webhook
+  // yuboradi va xizmat o'zi qaytadi.
+  //
   // Reja bo'lmasa — bir martalik to'lov qismlariga qaraymiz.
-  const paid = rec
-    ? rec.active === true && rec.status === "active"
-    : fullyPaid(snap.get("payment"));
+  let paid: boolean;
+  let unpaidInvoices = 0;
+  let dueSince: string | null = null;
+
+  if (rec) {
+    if (rec.active !== true || rec.status !== "active") {
+      paid = false;
+    } else {
+      const open = await getOpenRecurringInvoices(appId);
+      unpaidInvoices = open.length;
+      dueSince = open[0]?.periodStart ?? open[0]?.createdAt ?? null;
+      paid = unpaidInvoices === 0;
+    }
+  } else {
+    paid = fullyPaid(snap.get("payment"));
+  }
 
   return NextResponse.json(
     {
@@ -67,6 +94,9 @@ export async function GET(req: NextRequest) {
       appId,
       paid,
       status: rec?.status ?? (paid ? "paid" : "unpaid"),
+      // Qarz bor, lekin grace tufayli status hali "active" — farqi ko'rinsin.
+      unpaidInvoices,
+      dueSince,
       nextChargeAt: rec?.nextChargeAt?.toDate?.()?.toISOString() ?? null,
       checkedAt: new Date().toISOString(),
     },
